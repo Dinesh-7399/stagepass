@@ -1,0 +1,1375 @@
+// ============================================================
+// StagePass — Full Prisma Schema v1.2
+// ============================================================
+//
+// SCOPE LOCKED (V1):
+//   - Ticketing: movies, standup, concerts, corporate, sports
+//   - Video TVOD: video specials with per-title purchase access
+//   - Venue booking on behalf of artists/organizers
+//   - Promotion: Meta/Google ads + local print/digital campaigns
+//   - Requirement coordination with venue (we relay, they execute)
+//   - Full post-event revenue settlement with artist
+//   - React Native mobile app: push notification device tokens
+//
+// CHANGES IN v1.2 (over v1.1):
+//   + VideoSpecial      — Mux-hosted TVOD content
+//   + VideoChapter      — chapter markers for seek bar
+//   + VideoAccess       — purchase record: user → special
+//   + VideoWatchProgress— per-user watch progress / continue watching
+//   + DeviceToken       — FCM push tokens for React Native app
+//   + New enums: VideoSpecialStatus, MobilePlatform
+//   + NEEDS_CLARIFICATION added to VenueRequirementStatus
+//   + APPROVED added to SettlementStatus
+//   + Payment.bookingId made optional (video purchases have no booking)
+//   + Artist.specials, Partner.specials relations added
+//   + User.deviceTokens, videoAccesses, videoWatchProgress relations added
+//
+// DEFERRED (V2):
+//   - Physical infra management (AV, stage, lighting, catering)
+//   - On-ground operations staff / equipment vendor network
+//   Stubbed at bottom — future migrations are clean
+// ============================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  // url  = env("DATABASE_URL")
+}
+
+// ============================================================
+// ENUMS
+// ============================================================
+
+enum Role {
+  USER
+  ADMIN
+  PARTNER
+  ADVERTISER
+}
+
+enum OAuthProvider {
+  GOOGLE
+  FACEBOOK
+}
+
+enum Certificate {
+  U
+  UA
+  A
+  S
+}
+
+enum MovieStatus {
+  UPCOMING
+  RELEASED
+  ARCHIVED
+}
+
+enum CastRole {
+  DIRECTOR
+  ACTOR
+  PRODUCER
+  WRITER
+}
+
+enum HallFormat {
+  REGULAR
+  IMAX
+  DOLBY
+  FOURK
+  SCREENX
+}
+
+enum SeatTier {
+  RECLINER
+  PREMIUM
+  EXECUTIVE
+  NORMAL
+}
+
+enum ShowStatus {
+  SCHEDULED
+  ONGOING
+  COMPLETED
+  CANCELLED
+}
+
+enum ShowSeatStatus {
+  AVAILABLE
+  HELD
+  BOOKED
+  BLOCKED
+}
+
+enum BookingStatus {
+  PENDING
+  CONFIRMED
+  CANCELLED
+  EXPIRED
+  REFUNDED
+}
+
+enum PaymentMethod {
+  UPI
+  CARD
+  NETBANKING
+  WALLET
+  CORPORATE
+}
+
+enum PaymentGateway {
+  RAZORPAY
+  PAYTM
+  STRIPE
+  MOCK
+}
+
+enum PaymentStatus {
+  INITIATED
+  PENDING
+  SUCCESS
+  FAILED
+  REFUNDED
+}
+
+enum RefundStatus {
+  PENDING
+  PROCESSED
+  FAILED
+}
+
+enum AdObjective {
+  AWARENESS
+  ENGAGEMENT
+  CONVERSION
+}
+
+enum AdCampaignStatus {
+  DRAFT
+  PENDING_REVIEW
+  ACTIVE
+  PAUSED
+  ENDED
+}
+
+enum AdCreativeType {
+  BANNER
+  VIDEO
+  NATIVE
+  SPONSORED_LISTING
+}
+
+enum AdFormat {
+  BANNER
+  VIDEO
+  NATIVE
+}
+
+enum PixelEventType {
+  PAGE_VIEW
+  MOVIE_VIEWED
+  SEATS_SELECTED
+  CHECKOUT
+  PURCHASE
+}
+
+enum PixelPlatform {
+  META
+  GOOGLE
+  TWITTER
+  TIKTOK
+}
+
+enum PixelEventStatus {
+  QUEUED
+  SENT
+  FAILED
+}
+
+enum PromotionPlatform {
+  META
+  GOOGLE
+  INSTAGRAM
+}
+
+enum PromotionStatus {
+  DRAFT
+  ACTIVE
+  PAUSED
+  COMPLETED
+}
+
+enum NotificationChannel {
+  EMAIL
+  SMS
+  PUSH
+  IN_APP
+}
+
+enum NotificationStatus {
+  QUEUED
+  SENT
+  FAILED
+}
+
+enum LoyaltyTransactionType {
+  EARNED
+  REDEEMED
+  EXPIRED
+  BONUS
+}
+
+enum SubscriptionPlan {
+  MONTHLY
+  QUARTERLY
+  ANNUAL
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  CANCELLED
+  EXPIRED
+}
+
+enum PromoType {
+  FLAT
+  PERCENT
+}
+
+enum ReviewStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum DeviceType {
+  MOBILE
+  DESKTOP
+  TABLET
+}
+
+enum InvoiceStatus {
+  DRAFT
+  SENT
+  PAID
+  OVERDUE
+}
+
+enum ArtistGenre {
+  MUSIC
+  COMEDY
+  THEATRE
+  DANCE
+  SPOKEN_WORD
+  OTHER
+}
+
+enum OwnedEventStatus {
+  PLANNING
+  VENUE_CONFIRMED
+  PROMOTION_ACTIVE
+  TICKETS_LIVE
+  COMPLETED
+  CANCELLED
+}
+
+enum VenueRequirementStatus {
+  PENDING
+  ACKNOWLEDGED
+  CONFIRMED
+  REJECTED
+  NEEDS_CLARIFICATION
+}
+
+enum PromotionMaterialType {
+  DIGITAL_AD
+  POSTER
+  HOARDING
+  SOCIAL_MEDIA
+  INFLUENCER
+  EMAIL_BLAST
+}
+
+enum PromotionMaterialStatus {
+  PLANNED
+  IN_PROGRESS
+  LIVE
+  DONE
+}
+
+enum SettlementStatus {
+  PENDING
+  CALCULATED
+  APPROVED
+  PAID
+  DISPUTED
+}
+
+// v1.2 NEW ENUMS -----------------------------------------------
+
+enum VideoSpecialStatus {
+  DRAFT           // uploaded, not yet submitted for review
+  PROCESSING      // Mux transcoding in progress
+  PENDING_REVIEW  // transcoding done, awaiting admin approval
+  PUBLISHED       // live and purchasable
+  REJECTED        // admin rejected with reason
+  ARCHIVED        // taken offline
+}
+
+enum MobilePlatform {
+  IOS
+  ANDROID
+}
+
+// V2 ENUMS (commented out — uncomment when V2 infra module builds)
+// enum InfraRequestStatus { REQUESTED QUOTED APPROVED DELIVERED }
+// enum InfraCategory { AV STAGING LIGHTING CATERING SECURITY DECOR }
+
+// ============================================================
+// DOMAIN 1 — USER & AUTH
+// ============================================================
+
+model User {
+  id           String   @id @default(uuid())
+  name         String
+  email        String   @unique
+  phone        String?  @unique
+  passwordHash String?
+  avatarUrl    String?
+  role         Role     @default(USER)
+  isVerified   Boolean  @default(false)
+  isActive     Boolean  @default(true)
+  resetPasswordToken     String?   @unique
+  resetPasswordExpiresAt DateTime?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  oauthAccounts      OAuthAccount[]
+  sessions           Session[]
+  deviceTokens       DeviceToken[]        // v1.2: FCM tokens for mobile push
+  bookings           Booking[]
+  payments           Payment[]
+  reviews            Review[]
+  loyaltyAccount     LoyaltyAccount?
+  subscriptions      Subscription[]
+  promoUsages        PromoUsage[]
+  notifications      NotificationLog[]
+  pixelEvents        ExternalPixelEvent[]
+  adImpressions      AdImpression[]
+  adClicks           AdClick[]
+  partner            Partner?
+  advertiser         Advertiser?
+  corporateAccount   CorporateMember[]
+  videoAccesses      VideoAccess[]        // v1.2: purchased video specials
+  videoWatchProgress VideoWatchProgress[] // v1.2: watch progress per title
+
+  @@map("users")
+}
+
+model OAuthAccount {
+  id             String        @id @default(uuid())
+  userId         String
+  provider       OAuthProvider
+  providerUserId String
+  accessToken    String?
+  createdAt      DateTime      @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerUserId])
+  @@map("oauth_accounts")
+}
+
+model Session {
+  id           String   @id @default(uuid())
+  userId       String
+  refreshToken String   @unique
+  userAgent    String?
+  ipAddress    String?
+  expiresAt    DateTime
+  createdAt    DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("sessions")
+}
+
+// v1.2 — FCM device tokens for React Native push notifications
+model DeviceToken {
+  id        String         @id @default(uuid())
+  userId    String
+  token     String         @unique // FCM registration token
+  platform  MobilePlatform
+  isActive  Boolean        @default(true)
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("device_tokens")
+}
+
+// ============================================================
+// DOMAIN 2 — GEOGRAPHY
+// ============================================================
+
+model Country {
+  id     String  @id @default(uuid())
+  name   String
+  code   String  @unique
+  states State[]
+
+  @@map("countries")
+}
+
+model State {
+  id        String @id @default(uuid())
+  countryId String
+  name      String
+  cities    City[]
+
+  country Country @relation(fields: [countryId], references: [id])
+
+  @@map("states")
+}
+
+model City {
+  id             String          @id @default(uuid())
+  stateId        String
+  name           String
+  slug           String          @unique
+  isActive       Boolean         @default(true)
+  imageUrl       String?
+  theatres       Theatre[]
+  ownedEvents    OwnedEvent[]
+  externalVenues ExternalVenue[]
+
+  state State @relation(fields: [stateId], references: [id])
+
+  @@map("cities")
+}
+
+// ============================================================
+// DOMAIN 3 — CONTENT / CATALOG
+// ============================================================
+
+model Movie {
+  id            String      @id @default(uuid())
+  title         String
+  slug          String      @unique
+  description   String?
+  durationMins  Int
+  releaseDate   DateTime?
+  certificate   Certificate
+  posterUrl     String?
+  bannerUrl     String?
+  trailerUrl    String?
+  averageRating Decimal?    @db.Decimal(3, 1)
+  totalReviews  Int         @default(0)
+  status        MovieStatus @default(UPCOMING)
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  genres    MovieGenre[]
+  cast      MovieCast[]
+  languages MovieLanguage[]
+  shows     Show[]
+  reviews   Review[]
+
+  @@map("movies")
+}
+
+model Genre {
+  id     String       @id @default(uuid())
+  name   String       @unique
+  movies MovieGenre[]
+
+  @@map("genres")
+}
+
+model MovieGenre {
+  movieId String
+  genreId String
+
+  movie Movie @relation(fields: [movieId], references: [id], onDelete: Cascade)
+  genre Genre @relation(fields: [genreId], references: [id], onDelete: Cascade)
+
+  @@id([movieId, genreId])
+  @@map("movie_genres")
+}
+
+model Person {
+  id       String      @id @default(uuid())
+  name     String
+  bio      String?
+  photoUrl String?
+  movies   MovieCast[]
+
+  @@map("persons")
+}
+
+model MovieCast {
+  movieId       String
+  personId      String
+  role          CastRole
+  characterName String?
+
+  movie  Movie  @relation(fields: [movieId], references: [id], onDelete: Cascade)
+  person Person @relation(fields: [personId], references: [id], onDelete: Cascade)
+
+  @@id([movieId, personId, role])
+  @@map("movie_cast")
+}
+
+model Language {
+  id     String          @id @default(uuid())
+  name   String
+  code   String          @unique
+  movies MovieLanguage[]
+  shows  Show[]
+
+  @@map("languages")
+}
+
+model MovieLanguage {
+  movieId    String
+  languageId String
+
+  movie    Movie    @relation(fields: [movieId], references: [id], onDelete: Cascade)
+  language Language @relation(fields: [languageId], references: [id], onDelete: Cascade)
+
+  @@id([movieId, languageId])
+  @@map("movie_languages")
+}
+
+// ============================================================
+// DOMAIN 3B — VIDEO SPECIALS (TVOD) — v1.2
+// Mux-hosted comedy/concert specials. One-time purchase per title.
+// ============================================================
+
+model VideoSpecial {
+  id              String             @id @default(uuid())
+  partnerId       String
+  artistId        String?
+  title           String
+  slug            String             @unique
+  description     String?
+  genre           String
+  language        String
+  durationSecs    Int?               // set after Mux processing completes
+  price           Decimal            @db.Decimal(8, 2)
+  thumbnailUrl    String?
+  bannerUrl       String?
+  muxAssetId      String?            // Mux asset ID
+  muxPlaybackId   String?            // Mux public playback ID
+  muxUploadId     String?            // Mux direct upload ID
+  status          VideoSpecialStatus @default(DRAFT)
+  rejectionReason String?
+  publishedAt     DateTime?
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+
+  partner  Partner              @relation(fields: [partnerId], references: [id])
+  artist   Artist?              @relation(fields: [artistId], references: [id])
+  chapters VideoChapter[]
+  accesses VideoAccess[]
+  progress VideoWatchProgress[]
+
+  @@map("video_specials")
+}
+
+model VideoChapter {
+  id         String @id @default(uuid())
+  specialId  String
+  title      String
+  startSecs  Int    // chapter start in seconds
+  orderIndex Int    // 0-based display order
+
+  special VideoSpecial @relation(fields: [specialId], references: [id], onDelete: Cascade)
+
+  @@unique([specialId, orderIndex])
+  @@map("video_chapters")
+}
+
+// Purchase record. One row = one user owns one title.
+// VideoAccess is created only after Payment.status = SUCCESS.
+model VideoAccess {
+  id        String   @id @default(uuid())
+  userId    String
+  specialId String
+  paymentId String   @unique
+  grantedAt DateTime @default(now())
+
+  user    User         @relation(fields: [userId], references: [id])
+  special VideoSpecial @relation(fields: [specialId], references: [id])
+  payment Payment      @relation(fields: [paymentId], references: [id])
+
+  @@unique([userId, specialId])
+  @@map("video_accesses")
+}
+
+// Per-user watch progress. Powers "Continue Watching" and WatchProgress bar.
+model VideoWatchProgress {
+  id            String    @id @default(uuid())
+  userId        String
+  specialId     String
+  watchedSecs   Int       @default(0)
+  completedAt   DateTime?             // set when watchedSecs >= durationSecs * 0.9
+  lastWatchedAt DateTime  @default(now())
+
+  user    User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  special VideoSpecial @relation(fields: [specialId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, specialId])
+  @@map("video_watch_progress")
+}
+
+// ============================================================
+// DOMAIN 4 — VENUE
+// ============================================================
+
+model Partner {
+  id         String   @id @default(uuid())
+  ownerId    String   @unique
+  name       String
+  logoUrl    String?
+  isVerified Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  owner    User           @relation(fields: [ownerId], references: [id])
+  theatres Theatre[]
+  specials VideoSpecial[] // v1.2: video specials uploaded by this partner
+
+  @@map("partners")
+}
+
+model Theatre {
+  id             String   @id @default(uuid())
+  partnerId      String
+  cityId         String
+  name           String
+  address        String
+  latitude       Decimal? @db.Decimal(9, 6)
+  longitude      Decimal? @db.Decimal(9, 6)
+  amenities      Json     @default("[]")
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+
+  partner        Partner      @relation(fields: [partnerId], references: [id])
+  city           City         @relation(fields: [cityId], references: [id])
+  halls          Hall[]
+  addOnMenuItems AddOnItem[]
+
+  @@map("theatres")
+}
+
+model Hall {
+  id         String     @id @default(uuid())
+  theatreId  String
+  name       String
+  format     HallFormat
+  totalSeats Int
+  isActive   Boolean    @default(true)
+
+  theatre Theatre @relation(fields: [theatreId], references: [id])
+  seats   Seat[]
+  shows   Show[]
+
+  @@map("halls")
+}
+
+model Seat {
+  id         String   @id @default(uuid())
+  hallId     String
+  row        String
+  seatNumber Int
+  label      String   // A1, B12 — stored for read perf, no joins needed
+  tier       SeatTier
+  isHandicap Boolean  @default(false)
+  isActive   Boolean  @default(true)
+
+  hall      Hall       @relation(fields: [hallId], references: [id])
+  showSeats ShowSeat[]
+
+  @@unique([hallId, row, seatNumber])
+  @@map("seats")
+}
+
+// ============================================================
+// DOMAIN 5 — SHOW
+// ============================================================
+
+model Show {
+  id         String     @id @default(uuid())
+  movieId    String
+  hallId     String
+  languageId String
+  startTime  DateTime
+  endTime    DateTime
+  status     ShowStatus @default(SCHEDULED)
+  isSoldOut  Boolean    @default(false)
+  createdAt  DateTime   @default(now())
+  updatedAt  DateTime   @updatedAt
+
+  movie    Movie    @relation(fields: [movieId], references: [id])
+  hall     Hall     @relation(fields: [hallId], references: [id])
+  language Language @relation(fields: [languageId], references: [id])
+
+  pricing    ShowSeatPricing[]
+  showSeats  ShowSeat[]
+  bookings   Booking[]
+  promotions PromotionCampaign[]
+  ownedEvent OwnedEvent?         @relation("ShowOwnedEvent")
+
+  @@map("shows")
+}
+
+model ShowSeatPricing {
+  id     String   @id @default(uuid())
+  showId String
+  tier   SeatTier
+  price  Decimal  @db.Decimal(10, 2)
+
+  show Show @relation(fields: [showId], references: [id], onDelete: Cascade)
+
+  @@unique([showId, tier])
+  @@map("show_seat_pricing")
+}
+
+model ShowSeat {
+  id           String         @id @default(uuid())
+  showId       String
+  seatId       String
+  status       ShowSeatStatus @default(AVAILABLE)
+  heldByUserId String?
+  heldUntil    DateTime?
+  version      Int            @default(0) // optimistic locking — CAS on concurrent booking
+
+  show         Show          @relation(fields: [showId], references: [id], onDelete: Cascade)
+  seat         Seat          @relation(fields: [seatId], references: [id])
+  bookingSeats BookingSeat[]
+
+  @@unique([showId, seatId])
+  @@map("show_seats")
+}
+
+// ============================================================
+// DOMAIN 6 — BOOKING
+// ============================================================
+
+model Booking {
+  id             String        @id @default(uuid())
+  bookingRef     String        @unique // format: SP + 8-char alphanumeric e.g. SPAX4R9KW2
+  userId         String
+  showId         String
+  status         BookingStatus @default(PENDING)
+  totalAmount    Decimal       @db.Decimal(10, 2)
+  convenienceFee Decimal       @db.Decimal(10, 2)
+  discountAmount Decimal       @default(0) @db.Decimal(10, 2)
+  finalAmount    Decimal       @db.Decimal(10, 2)
+  promoCode      String?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  user User @relation(fields: [userId], references: [id])
+  show Show @relation(fields: [showId], references: [id])
+
+  seats                BookingSeat[]
+  addOns               BookingAddOn[]
+  payments             Payment[]
+  review               Review?
+  promoUsage           PromoUsage?
+  refunds              Refund[]
+  loyaltyTx            LoyaltyTransaction[]
+  corporateInvoiceItem CorporateInvoiceItem?
+
+  @@map("bookings")
+}
+
+model BookingSeat {
+  id         String   @id @default(uuid())
+  bookingId  String
+  showSeatId String
+  seatLabel  String   // SNAPSHOT at booking time
+  tier       SeatTier // SNAPSHOT
+  price      Decimal  @db.Decimal(10, 2) // SNAPSHOT
+
+  booking  Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  showSeat ShowSeat @relation(fields: [showSeatId], references: [id])
+
+  @@map("booking_seats")
+}
+
+model AddOnItem {
+  id        String  @id @default(uuid())
+  theatreId String
+  name      String
+  price     Decimal @db.Decimal(8, 2)
+  category  String  // food, beverage, merchandise
+  imageUrl  String?
+  isActive  Boolean @default(true)
+
+  theatre  Theatre        @relation(fields: [theatreId], references: [id])
+  bookings BookingAddOn[]
+
+  @@map("add_on_items")
+}
+
+model BookingAddOn {
+  id        String  @id @default(uuid())
+  bookingId String
+  itemId    String
+  quantity  Int
+  price     Decimal @db.Decimal(8, 2) // SNAPSHOT
+
+  booking Booking   @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  item    AddOnItem @relation(fields: [itemId], references: [id])
+
+  @@map("booking_add_ons")
+}
+
+// ============================================================
+// DOMAIN 7 — PAYMENT
+// ============================================================
+
+model Payment {
+  id               String         @id @default(uuid())
+  bookingId        String?        // null for video special purchases
+  userId           String
+  amount           Decimal        @db.Decimal(10, 2)
+  currency         String         @default("INR")
+  method           PaymentMethod
+  gateway          PaymentGateway
+  gatewayOrderId   String?
+  gatewayPaymentId String?
+  gatewaySignature String?        // Razorpay HMAC-SHA256 — stored for audit
+  status           PaymentStatus  @default(INITIATED)
+  failureReason    String?
+  paidAt           DateTime?
+  createdAt        DateTime       @default(now())
+
+  booking     Booking?     @relation(fields: [bookingId], references: [id])
+  user        User         @relation(fields: [userId], references: [id])
+  refunds     Refund[]
+  videoAccess VideoAccess? // v1.2: created on SUCCESS for video purchases
+
+  @@map("payments")
+}
+
+model Refund {
+  id          String       @id @default(uuid())
+  paymentId   String
+  bookingId   String
+  amount      Decimal      @db.Decimal(10, 2)
+  reason      String
+  status      RefundStatus @default(PENDING)
+  processedAt DateTime?
+  createdAt   DateTime     @default(now())
+
+  payment Payment @relation(fields: [paymentId], references: [id])
+  booking Booking @relation(fields: [bookingId], references: [id])
+
+  @@map("refunds")
+}
+
+// ============================================================
+// DOMAIN 8 — AD SYSTEM
+// ============================================================
+
+model Advertiser {
+  id           String   @id @default(uuid())
+  userId       String   @unique
+  companyName  String
+  website      String?
+  billingEmail String
+  createdAt    DateTime @default(now())
+
+  user      User         @relation(fields: [userId], references: [id])
+  campaigns AdCampaign[]
+
+  @@map("advertisers")
+}
+
+model AdCampaign {
+  id           String           @id @default(uuid())
+  advertiserId String
+  name         String
+  objective    AdObjective
+  budget       Decimal          @db.Decimal(12, 2)
+  dailyCap     Decimal          @db.Decimal(10, 2)
+  startDate    DateTime
+  endDate      DateTime
+  status       AdCampaignStatus @default(DRAFT)
+  createdAt    DateTime         @default(now())
+
+  advertiser Advertiser   @relation(fields: [advertiserId], references: [id])
+  targeting  AdTargeting?
+  creatives  AdCreative[]
+
+  @@map("ad_campaigns")
+}
+
+model AdTargeting {
+  id         String       @id @default(uuid())
+  campaignId String       @unique
+  cityIds    String[]
+  genreIds   String[]
+  ageMin     Int?
+  ageMax     Int?
+  devices    DeviceType[]
+  interests  String[]
+
+  campaign AdCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@map("ad_targeting")
+}
+
+model AdCreative {
+  id          String         @id @default(uuid())
+  campaignId  String
+  type        AdCreativeType
+  assetUrl    String
+  clickUrl    String
+  title       String
+  description String?
+  isApproved  Boolean        @default(false)
+  createdAt   DateTime       @default(now())
+
+  campaign    AdCampaign     @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  impressions AdImpression[]
+
+  @@map("ad_creatives")
+}
+
+model AdPlacement {
+  id          String    @id @default(uuid())
+  slotName    String    @unique
+  format      AdFormat
+  description String?
+
+  impressions AdImpression[]
+
+  @@map("ad_placements")
+}
+
+model AdImpression {
+  id          String   @id @default(uuid())
+  creativeId  String
+  placementId String
+  userId      String?
+  sessionId   String
+  timestamp   DateTime @default(now())
+  metadata    Json?
+
+  creative  AdCreative  @relation(fields: [creativeId], references: [id])
+  placement AdPlacement @relation(fields: [placementId], references: [id])
+  user      User?       @relation(fields: [userId], references: [id])
+  clicks    AdClick[]
+
+  @@map("ad_impressions")
+}
+
+model AdClick {
+  id           String   @id @default(uuid())
+  impressionId String
+  userId       String?
+  timestamp    DateTime @default(now())
+
+  impression AdImpression @relation(fields: [impressionId], references: [id])
+  user       User?        @relation(fields: [userId], references: [id])
+
+  @@map("ad_clicks")
+}
+
+model ExternalPixelEvent {
+  id         String           @id @default(uuid())
+  userId     String
+  eventType  PixelEventType
+  platform   PixelPlatform
+  payload    Json
+  status     PixelEventStatus @default(QUEUED)
+  retryCount Int              @default(0)
+  createdAt  DateTime         @default(now())
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@map("external_pixel_events")
+}
+
+// ============================================================
+// DOMAIN 9 — PROMOTION CAMPAIGNS (Partner-run ads)
+// ============================================================
+
+model PromotionCampaign {
+  id             String            @id @default(uuid())
+  showId         String
+  partnerId      String
+  platform       PromotionPlatform
+  budget         Decimal           @db.Decimal(10, 2)
+  adSpend        Decimal           @default(0) @db.Decimal(10, 2)
+  serviceFee     Decimal           @db.Decimal(8, 2)
+  targetAudience Json
+  creativeUrl    String
+  headline       String
+  ctaUrl         String
+  metaCampaignId String?
+  status         PromotionStatus   @default(DRAFT)
+  startDate      DateTime
+  endDate        DateTime
+  createdAt      DateTime          @default(now())
+
+  show Show @relation(fields: [showId], references: [id])
+
+  @@map("promotion_campaigns")
+}
+
+// ============================================================
+// DOMAIN 10 — NOTIFICATIONS
+// ============================================================
+
+model NotificationTemplate {
+  id      String              @id @default(uuid())
+  code    String              @unique
+  channel NotificationChannel
+  subject String?
+  body    String              // handlebars: {{bookingRef}}, {{movieTitle}}
+
+  @@map("notification_templates")
+}
+
+model NotificationLog {
+  id           String              @id @default(uuid())
+  userId       String
+  templateCode String
+  channel      NotificationChannel
+  recipient    String              // email, phone, or FCM token
+  status       NotificationStatus  @default(QUEUED)
+  sentAt       DateTime?
+  createdAt    DateTime            @default(now())
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@map("notification_logs")
+}
+
+// ============================================================
+// DOMAIN 11 — LOYALTY & SUBSCRIPTIONS
+// ============================================================
+
+model LoyaltyAccount {
+  id     String @id @default(uuid())
+  userId String @unique
+  points Int    @default(0)
+
+  user         User                 @relation(fields: [userId], references: [id])
+  transactions LoyaltyTransaction[]
+
+  @@map("loyalty_accounts")
+}
+
+model LoyaltyTransaction {
+  id          String                 @id @default(uuid())
+  accountId   String
+  type        LoyaltyTransactionType
+  points      Int
+  bookingId   String?
+  description String
+  createdAt   DateTime               @default(now())
+
+  account LoyaltyAccount @relation(fields: [accountId], references: [id])
+  booking Booking?       @relation(fields: [bookingId], references: [id])
+
+  @@map("loyalty_transactions")
+}
+
+model Subscription {
+  id        String             @id @default(uuid())
+  userId    String
+  plan      SubscriptionPlan
+  status    SubscriptionStatus @default(ACTIVE)
+  startDate DateTime
+  endDate   DateTime
+  createdAt DateTime           @default(now())
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@map("subscriptions")
+}
+
+// ============================================================
+// DOMAIN 12 — PROMO CODES
+// ============================================================
+
+model PromoCode {
+  id            String    @id @default(uuid())
+  code          String    @unique
+  type          PromoType
+  value         Decimal   @db.Decimal(8, 2)
+  maxDiscount   Decimal?  @db.Decimal(8, 2)
+  minOrderValue Decimal   @default(0) @db.Decimal(8, 2)
+  usageLimit    Int?
+  usagePerUser  Int       @default(1)
+  usedCount     Int       @default(0)
+  validFrom     DateTime
+  validUntil    DateTime
+  isActive      Boolean   @default(true)
+
+  usages PromoUsage[]
+
+  @@map("promo_codes")
+}
+
+model PromoUsage {
+  id        String   @id @default(uuid())
+  promoId   String
+  userId    String
+  bookingId String   @unique
+  usedAt    DateTime @default(now())
+
+  promo   PromoCode @relation(fields: [promoId], references: [id])
+  user    User      @relation(fields: [userId], references: [id])
+  booking Booking   @relation(fields: [bookingId], references: [id])
+
+  @@map("promo_usages")
+}
+
+// ============================================================
+// DOMAIN 13 — REVIEWS
+// ============================================================
+
+model Review {
+  id           String       @id @default(uuid())
+  userId       String
+  movieId      String
+  bookingId    String       @unique // confirmed booking required to review
+  rating       Int          // 1–10
+  title        String?
+  body         String?
+  status       ReviewStatus @default(PENDING)
+  helpfulCount Int          @default(0)
+  createdAt    DateTime     @default(now())
+
+  user    User    @relation(fields: [userId], references: [id])
+  movie   Movie   @relation(fields: [movieId], references: [id])
+  booking Booking @relation(fields: [bookingId], references: [id])
+
+  @@map("reviews")
+}
+
+// ============================================================
+// DOMAIN 14 — CORPORATE BOOKINGS
+// ============================================================
+
+model CorporateAccount {
+  id           String   @id @default(uuid())
+  name         String
+  gstNumber    String?
+  billingEmail String
+  creditLimit  Decimal  @db.Decimal(12, 2)
+  createdAt    DateTime @default(now())
+
+  members  CorporateMember[]
+  invoices CorporateInvoice[]
+
+  @@map("corporate_accounts")
+}
+
+model CorporateMember {
+  id          String  @id @default(uuid())
+  corporateId String
+  userId      String
+  isAdmin     Boolean @default(false)
+
+  corporate CorporateAccount @relation(fields: [corporateId], references: [id])
+  user      User             @relation(fields: [userId], references: [id])
+
+  @@unique([corporateId, userId])
+  @@map("corporate_members")
+}
+
+model CorporateInvoice {
+  id          String        @id @default(uuid())
+  corporateId String
+  totalAmount Decimal       @db.Decimal(12, 2)
+  status      InvoiceStatus @default(DRAFT)
+  issuedAt    DateTime?
+  dueAt       DateTime?
+  paidAt      DateTime?
+  createdAt   DateTime      @default(now())
+
+  corporate CorporateAccount       @relation(fields: [corporateId], references: [id])
+  items     CorporateInvoiceItem[]
+
+  @@map("corporate_invoices")
+}
+
+model CorporateInvoiceItem {
+  id        String  @id @default(uuid())
+  invoiceId String
+  bookingId String  @unique
+  amount    Decimal @db.Decimal(10, 2)
+
+  invoice CorporateInvoice @relation(fields: [invoiceId], references: [id])
+  booking Booking          @relation(fields: [bookingId], references: [id])
+
+  @@map("corporate_invoice_items")
+}
+
+// ============================================================
+// DOMAIN 15 — EVENT PRODUCTION
+// We are the coordinator. Venue executes on-ground.
+// ============================================================
+
+model Artist {
+  id           String      @id @default(uuid())
+  name         String
+  genre        ArtistGenre
+  bio          String?
+  photoUrl     String?
+  contactEmail String
+  contactPhone String?
+  managerName  String?
+  agreedFee    Decimal     @db.Decimal(12, 2)
+  createdAt    DateTime    @default(now())
+
+  events   OwnedEvent[]
+  specials VideoSpecial[] // v1.2: video specials by this artist
+
+  @@map("artists")
+}
+
+model ExternalVenue {
+  id           String   @id @default(uuid())
+  cityId       String
+  name         String
+  address      String
+  capacity     Int
+  rentalFee    Decimal  @db.Decimal(10, 2)
+  contactEmail String
+  contactPhone String?
+  amenities    Json     @default("[]")
+  latitude     Decimal? @db.Decimal(9, 6)
+  longitude    Decimal? @db.Decimal(9, 6)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+
+  city         City               @relation(fields: [cityId], references: [id])
+  ownedEvents  OwnedEvent[]
+  requirements VenueRequirement[]
+
+  @@map("external_venues")
+}
+
+model OwnedEvent {
+  id            String           @id @default(uuid())
+  title         String
+  description   String?
+  artistId      String
+  venueId       String
+  cityId        String
+  eventDate     DateTime
+  doorsOpen     DateTime
+  totalBudget   Decimal          @db.Decimal(12, 2)
+  revenueTarget Decimal          @db.Decimal(12, 2)
+  status        OwnedEventStatus @default(PLANNING)
+  posterUrl     String?
+  showId        String?          @unique
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  artist       Artist                   @relation(fields: [artistId], references: [id])
+  venue        ExternalVenue            @relation(fields: [venueId], references: [id])
+  city         City                     @relation(fields: [cityId], references: [id])
+  show         Show?                    @relation("ShowOwnedEvent", fields: [showId], references: [id])
+  requirements VenueRequirement[]
+  promotions   EventPromotionMaterial[]
+  settlement   EventSettlement?
+
+  @@map("owned_events")
+}
+
+model VenueRequirement {
+  id            String                 @id @default(uuid())
+  ownedEventId  String
+  venueId       String
+  requirement   String
+  notes         String?
+  status        VenueRequirementStatus @default(PENDING)
+  venueResponse String?
+  respondedAt   DateTime?
+  createdAt     DateTime               @default(now())
+
+  ownedEvent OwnedEvent    @relation(fields: [ownedEventId], references: [id])
+  venue      ExternalVenue @relation(fields: [venueId], references: [id])
+
+  @@map("venue_requirements")
+}
+
+model EventPromotionMaterial {
+  id           String                  @id @default(uuid())
+  ownedEventId String
+  type         PromotionMaterialType
+  platform     String?
+  vendor       String?
+  budget       Decimal                 @db.Decimal(10, 2)
+  amountSpent  Decimal                 @default(0) @db.Decimal(10, 2)
+  assetUrl     String?
+  status       PromotionMaterialStatus @default(PLANNED)
+  launchDate   DateTime?
+  endDate      DateTime?
+  notes        String?
+  createdAt    DateTime                @default(now())
+
+  ownedEvent OwnedEvent @relation(fields: [ownedEventId], references: [id])
+
+  @@map("event_promotion_materials")
+}
+
+model EventSettlement {
+  id                 String           @id @default(uuid())
+  ownedEventId       String           @unique
+  totalTicketRevenue Decimal          @db.Decimal(12, 2)
+  totalPromoSpend    Decimal          @db.Decimal(10, 2)
+  venueRentalCost    Decimal          @db.Decimal(10, 2)
+  artistFee          Decimal          @db.Decimal(12, 2)
+  platformMargin     Decimal          @db.Decimal(12, 2)
+  status             SettlementStatus @default(PENDING)
+  settledAt          DateTime?
+  notes              String?
+  createdAt          DateTime         @default(now())
+
+  ownedEvent OwnedEvent @relation(fields: [ownedEventId], references: [id])
+
+  @@map("event_settlements")
+}
+
+// ============================================================
+// V2 STUBS — Physical Infra Management
+// High margin business. Needs vendor network + ops team.
+// Deferred to V2. Uncomment when ready.
+// ============================================================
+
+// model InfraRequest {
+//   id           String             @id @default(uuid())
+//   ownedEventId String
+//   category     InfraCategory
+//   description  String
+//   quantity     Int?
+//   vendorId     String?
+//   quotedPrice  Decimal?
+//   status       InfraRequestStatus @default(REQUESTED)
+//   createdAt    DateTime           @default(now())
+// }
+
+// model InfraVendor {
+//   id           String        @id @default(uuid())
+//   cityId       String
+//   name         String
+//   category     InfraCategory
+//   contactEmail String
+//   rating       Decimal?
+//   isActive     Boolean       @default(true)
+// }

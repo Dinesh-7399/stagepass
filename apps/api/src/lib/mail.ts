@@ -144,7 +144,7 @@ export const sendBatchEmails = async (emails: EmailInput[]) => {
 };
 
 export const sendPasswordResetEmail = async (email: string, token: string) => {
-  const resetUrl = `${env.CLIENT_URL}/reset-password?token=${token}`;
+  const resetUrl = `${env.CLIENT_URL}/auth/reset-password?token=${token}`;
 
   // In development, we also log the link to the console for easy testing
   if (env.NODE_ENV === "development") {
@@ -153,8 +153,8 @@ export const sendPasswordResetEmail = async (email: string, token: string) => {
     console.log("-----------------------------------------");
   }
 
-  // If no API key is set, we don't try to send to avoid crashes
-  if (!env.RESEND_API_KEY || env.RESEND_API_KEY === "re_123") {
+  if (mailProvider === "resend" && (!env.RESEND_API_KEY || env.RESEND_API_KEY === "re_123")) {
+    console.warn("[Mail] Resend is selected but RESEND_API_KEY is missing");
     return;
   }
 
@@ -184,5 +184,57 @@ export const sendPasswordResetEmail = async (email: string, token: string) => {
   } catch (error) {
     console.error("Error sending email:", error);
     // We don't throw here to avoid failing the API request just because email failed
+  }
+};
+
+export const sendEmailVerificationEmail = async (email: string, token: string) => {
+  const verifyUrl = `${env.CLIENT_URL}/auth/verify-email/${token}`;
+
+  if (env.NODE_ENV === "development") {
+    console.log("-----------------------------------------");
+    console.log(`EMAIL VERIFICATION URL: ${verifyUrl}`);
+    console.log("-----------------------------------------");
+  }
+
+  const result = await sendEmail({
+    from: env.EMAIL_FROM,
+    to: [email],
+    subject: "Verify your StagePass account",
+    html: `
+      <h1>Verify your email</h1>
+      <p>Click the link below to verify your account. This link expires in 24 hours.</p>
+      <a href="${verifyUrl}" style="display: inline-block; padding: 10px 20px; background-color: #000; color: #fff; text-decoration: none; border-radius: 5px;">Verify Email</a>
+    `,
+  });
+
+  if (!result.ok) {
+    console.warn("[Mail] Verification email failed. Fallback URL:", verifyUrl);
+    return;
+  }
+
+  if (env.NODE_ENV === "development") {
+    console.log("[Mail] Verification email sent:", result.id);
+  }
+};
+
+export const sendPasswordResetConfirmationEmail = async (email: string) => {
+  const result = await sendEmail({
+    from: env.EMAIL_FROM,
+    to: [email],
+    subject: "Your StagePass password was changed",
+    html: `
+      <h1>Password updated</h1>
+      <p>Your password has been changed successfully.</p>
+      <p>If this was not you, please contact support immediately.</p>
+    `,
+  });
+
+  if (!result.ok) {
+    console.warn("[Mail] Failed to send password reset confirmation email");
+    return;
+  }
+
+  if (env.NODE_ENV === "development") {
+    console.log("[Mail] Password reset confirmation email sent:", result.id);
   }
 };

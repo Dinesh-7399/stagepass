@@ -35,7 +35,28 @@ export const RefreshTokenSchema = z.object({
   refreshToken: z.string().optional(), // optional: web sends via cookie, mobile via body
 });
 
+export const VerifyEmailTokenParamSchema = z.object({
+  token: z.string().min(1),
+});
+
+export const ResendVerificationSchema = z.object({
+  email: z.string().email(),
+});
+
+export const DeviceTokenSchema = z.object({
+  token: z.string().min(20),
+  platform: z.enum(["IOS", "ANDROID"]),
+});
+
+export const RemoveDeviceTokenSchema = z.object({
+  token: z.string().min(20),
+});
+
 export type RegisterInput = z.infer<typeof RegisterSchema>;
 export type LoginInput = z.infer<typeof LoginSchema>;
 export type ForgotPasswordInput = z.infer<typeof ForgotPasswordSchema>;
 export type ResetPasswordInput = z.infer<typeof ResetPasswordSchema>;
+export type VerifyEmailTokenParamInput = z.infer<typeof VerifyEmailTokenParamSchema>;
+export type ResendVerificationInput = z.infer<typeof ResendVerificationSchema>;
+export type DeviceTokenInput = z.infer<typeof DeviceTokenSchema>;
+export type RemoveDeviceTokenInput = z.infer<typeof RemoveDeviceTokenSchema>;

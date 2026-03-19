@@ -1,5 +1,6 @@
 import { Request, Response } from "express";
 import { env } from "../../config/env.js";
+import { getEmailQueueMetrics } from "../../jobs/email.queue.js";
 import { sendBatchEmails, sendEmail } from "../../lib/mail.js";
 import { ForbiddenError, catchAsync, sendSuccess } from "../../lib/index.js";
 
@@ -55,4 +56,12 @@ export const sendBatchTestEmail = catchAsync(async (req: Request, res: Response)
     count: emails.length,
     result,
   });
+});
+
+export const getEmailQueueMetricsHandler = catchAsync(async (_req: Request, res: Response) => {
+  assertNonProduction();
+
+  const metrics = await getEmailQueueMetrics();
+
+  sendSuccess(res, metrics);
 });
